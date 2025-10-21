@@ -6,11 +6,12 @@ from plotly.subplots import make_subplots
 from datetime import datetime, timedelta
 import re
 
-# Konfigurasi halaman
+# Konfigurasi halaman dengan layout wide
 st.set_page_config(
     page_title="Candle & Broker Analysis",
     page_icon="🕯️",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="collapsed"
 )
 
 # Inisialisasi session state
@@ -173,7 +174,7 @@ def process_uploaded_files(uploaded_files, selected_date):
         st.success(f"📊 Data multi-hari berhasil dikumpulkan: {len(st.session_state.multi_day_df)} transaksi")
 
 # ===============================
-# FUNGSI ANALISIS CANDLE - DIPERBAIKI
+# FUNGSI ANALISIS CANDLE
 # ===============================
 
 def create_candle_from_multi_day_data(timeframe_minutes=15):
@@ -243,23 +244,9 @@ def create_candle_from_multi_day_data(timeframe_minutes=15):
                     'all_transactions': group.to_dict('records')
                 })
         
-        # Hitung indikator MA
+        # HAPUS PERHITUNGAN MA - SESUAI PERMINTAAN
         if len(ohlc_data) > 0:
             df_candles = pd.DataFrame(ohlc_data)
-            
-            # MA untuk harga
-            for window in [5, 10, 20]:
-                if len(df_candles) >= window:
-                    df_candles[f'MA{window}'] = df_candles['close'].rolling(window=window).mean()
-                else:
-                    df_candles[f'MA{window}'] = np.nan
-            
-            # MA untuk volume
-            if len(df_candles) >= 20:
-                df_candles['volume_MA20'] = df_candles['volume'].rolling(window=20).mean()
-            else:
-                df_candles['volume_MA20'] = np.nan
-            
             # Convert back to list of dicts
             ohlc_data = df_candles.to_dict('records')
         
@@ -277,7 +264,7 @@ def create_candle_from_multi_day_data(timeframe_minutes=15):
         return None
 
 def create_interactive_candle_chart(candle_data, selected_candle=None):
-    """Buat chart candle interaktif dengan lebih banyak indikator"""
+    """Buat chart candle interaktif - TANPA INDIKATOR MA"""
     if not candle_data or not candle_data['candles']:
         return None
     
@@ -288,7 +275,7 @@ def create_interactive_candle_chart(candle_data, selected_candle=None):
         rows=3, cols=1,
         shared_xaxes=True,
         vertical_spacing=0.05,
-        subplot_titles=('Harga dengan Moving Average', 'Volume', 'Transaction Count'),
+        subplot_titles=('Harga', 'Volume', 'Transaction Count'),
         row_heights=[0.6, 0.2, 0.2]
     )
     
@@ -317,23 +304,9 @@ def create_interactive_candle_chart(candle_data, selected_candle=None):
         row=1, col=1
     )
     
-    # Tambahkan Moving Average
-    ma_colors = {'MA5': 'blue', 'MA10': 'orange', 'MA20': 'purple'}
-    for ma in ['MA5', 'MA10', 'MA20']:
-        ma_values = [candle.get(ma, np.nan) for candle in candles]
-        if not all(np.isnan(ma_values)):
-            fig.add_trace(
-                go.Scatter(
-                    x=dates,
-                    y=ma_values,
-                    mode='lines',
-                    line=dict(color=ma_colors.get(ma, 'gray'), width=1),
-                    name=ma
-                ),
-                row=1, col=1
-            )
+    # HAPUS INDIKATOR MA - SESUAI PERMINTAAN
     
-    # PERBAIKAN: Highlight selected candle - pastikan berfungsi dengan baik
+    # Highlight selected candle
     if selected_candle:
         selected_idx = None
         for i, candle in enumerate(candles):
@@ -370,19 +343,7 @@ def create_interactive_candle_chart(candle_data, selected_candle=None):
         row=2, col=1
     )
     
-    # Tambahkan volume MA20 jika ada
-    volume_ma_values = [candle.get('volume_MA20', np.nan) for candle in candles]
-    if not all(np.isnan(volume_ma_values)):
-        fig.add_trace(
-            go.Scatter(
-                x=dates,
-                y=volume_ma_values,
-                mode='lines',
-                line=dict(color='purple', width=2),
-                name='Volume MA20'
-            ),
-            row=2, col=1
-        )
+    # HAPUS VOLUME MA20 - SESUAI PERMINTAAN
     
     # Tambahkan transaction count
     fig.add_trace(
@@ -398,7 +359,7 @@ def create_interactive_candle_chart(candle_data, selected_candle=None):
     
     fig.update_layout(
         title=f"Candle Chart {candle_data['timeframe']} - {candle_data['date_range']}",
-        height=800,
+        height=600,
         showlegend=True,
         xaxis_rangeslider_visible=False,
         hovermode='x unified'
@@ -409,6 +370,253 @@ def create_interactive_candle_chart(candle_data, selected_candle=None):
     fig.update_yaxes(title_text='Transactions', row=3, col=1)
     
     return fig
+
+def show_candle_summary(candle_info, candle_data):
+    """Tampilkan summary candle"""
+    col1, col2, col3, col4 = st.columns(4)
+    with col1:
+        st.metric("Open", f"{candle_info['open']:,}")
+        st.metric("Price Change", f"{(candle_info['close'] - candle_info['open']):,}")
+    with col2:
+        st.metric("High", f"{candle_info['high']:,}")
+        st.metric("High-Low Range", f"{(candle_info['high'] - candle_info['low']):,}")
+    with col3:
+        st.metric("Low", f"{candle_info['low']:,}")
+        st.metric("Timeframe", candle_data['timeframe'])
+    with col4:
+        st.metric("Close", f"{candle_info['close']:,}")
+        st.metric("Date Range", candle_data['date_range'])
+    
+    col5, col6, col7 = st.columns(3)
+    with col5:
+        st.metric("Volume Total", f"{candle_info['volume']:,} lot")
+    with col6:
+        st.metric("Jumlah Transaksi", candle_info['transaction_count'])
+    with col7:
+        avg_price = np.mean([candle_info['open'], candle_info['high'], candle_info['low'], candle_info['close']])
+        st.metric("Harga Rata-rata", f"{avg_price:,.0f}")
+
+def show_broker_activity_for_candle(broker_stats, candle_info):
+    """Tampilkan aktivitas broker untuk candle tertentu"""
+    # Siapkan data untuk tabel broker
+    broker_data = []
+    for broker, stats in broker_stats.items():
+        total_vol = stats['total_volume']
+        buy_vol = stats['buy_volume']
+        sell_vol = stats['sell_volume']
+        buy_ratio = (buy_vol / total_vol * 100) if total_vol > 0 else 0
+        
+        broker_data.append({
+            'Broker': broker,
+            'Total Volume': total_vol,
+            'Buy Volume': buy_vol,
+            'Sell Volume': sell_vol,
+            'Buy Ratio %': f"{buy_ratio:.1f}%",
+            'Jumlah Transaksi': len(stats['transactions'])
+        })
+    
+    # Urutkan berdasarkan volume total
+    broker_data.sort(key=lambda x: x['Total Volume'], reverse=True)
+    
+    # Tampilkan tabel broker
+    broker_df = pd.DataFrame(broker_data)
+    st.dataframe(broker_df, use_container_width=True, height=300)
+    
+    # Top 3 Broker Dominan untuk candle ini
+    st.subheader("🏆 Top 3 Broker Dominan - Candle Ini")
+    
+    # Hitung total volume buy dan sell untuk persentase
+    total_buy_volume = sum([broker['Buy Volume'] for broker in broker_data])
+    total_sell_volume = sum([broker['Sell Volume'] for broker in broker_data])
+    
+    # Top 3 Buy Brokers
+    top_buy_brokers = sorted(broker_data, key=lambda x: x['Buy Volume'], reverse=True)[:3]
+    # Top 3 Sell Brokers  
+    top_sell_brokers = sorted(broker_data, key=lambda x: x['Sell Volume'], reverse=True)[:3]
+    
+    col_buy, col_sell = st.columns(2)
+    
+    with col_buy:
+        st.markdown("**🟢 Top 3 Buy Brokers:**")
+        for i, broker in enumerate(top_buy_brokers, 1):
+            percentage = (broker['Buy Volume'] / total_buy_volume * 100) if total_buy_volume > 0 else 0
+            st.write(f"{i}. **{broker['Broker']}**: {broker['Buy Volume']:,} lot ({percentage:.1f}%)")
+        
+        if top_buy_brokers:
+            dominant_buy = top_buy_brokers[0]
+            dominant_buy_percentage = (dominant_buy['Buy Volume'] / total_buy_volume * 100) if total_buy_volume > 0 else 0
+            st.success(f"**Buy Leader**: {dominant_buy['Broker']} - {dominant_buy['Buy Volume']:,} lot ({dominant_buy_percentage:.1f}%)")
+    
+    with col_sell:
+        st.markdown("**🔴 Top 3 Sell Brokers:**")
+        for i, broker in enumerate(top_sell_brokers, 1):
+            percentage = (broker['Sell Volume'] / total_sell_volume * 100) if total_sell_volume > 0 else 0
+            st.write(f"{i}. **{broker['Broker']}**: {broker['Sell Volume']:,} lot ({percentage:.1f}%)")
+        
+        if top_sell_brokers:
+            dominant_sell = top_sell_brokers[0]
+            dominant_sell_percentage = (dominant_sell['Sell Volume'] / total_sell_volume * 100) if total_sell_volume > 0 else 0
+            st.error(f"**Sell Leader**: {dominant_sell['Broker']} - {dominant_sell['Sell Volume']:,} lot ({dominant_sell_percentage:.1f}%)")
+    
+    # Broker dominan berdasarkan total volume
+    if broker_data:
+        dominant_total = max(broker_data, key=lambda x: x['Total Volume'])
+        dominant_total_percentage = (dominant_total['Total Volume'] / candle_info['volume'] * 100) if candle_info['volume'] > 0 else 0
+        st.info(f"**🏅 Broker Dominan (Total)**: {dominant_total['Broker']} - {dominant_total['Total Volume']:,} lot ({dominant_total_percentage:.1f}% dari total volume candle)")
+
+def show_top_brokers_all_data():
+    """Tampilkan top 10 brokers dari semua data yang diupload"""
+    if st.session_state.multi_day_df.empty:
+        st.info("📊 Tidak ada data transaksi yang tersedia")
+        return
+    
+    df = st.session_state.multi_day_df
+    
+    # Hitung statistik broker dari semua data
+    broker_summary = {}
+    
+    for _, transaction in df.iterrows():
+        broker = transaction['broker']
+        action = transaction['action']
+        quantity = transaction['quantity']
+        
+        if broker not in broker_summary:
+            broker_summary[broker] = {
+                'total_volume': 0,
+                'buy_volume': 0,
+                'sell_volume': 0,
+                'transaction_count': 0
+            }
+        
+        broker_summary[broker]['total_volume'] += quantity
+        broker_summary[broker]['transaction_count'] += 1
+        
+        if action == 'BUY':
+            broker_summary[broker]['buy_volume'] += quantity
+        else:
+            broker_summary[broker]['sell_volume'] += quantity
+    
+    # Konversi ke list dan urutkan
+    all_broker_data = []
+    for broker, stats in broker_summary.items():
+        total_vol = stats['total_volume']
+        buy_vol = stats['buy_volume']
+        sell_vol = stats['sell_volume']
+        buy_ratio = (buy_vol / total_vol * 100) if total_vol > 0 else 0
+        
+        all_broker_data.append({
+            'Broker': broker,
+            'Total Volume': total_vol,
+            'Buy Volume': buy_vol,
+            'Sell Volume': sell_vol,
+            'Buy Ratio %': f"{buy_ratio:.1f}%",
+            'Transaction Count': stats['transaction_count'],
+            'Avg Trade Size': total_vol / stats['transaction_count'] if stats['transaction_count'] > 0 else 0
+        })
+    
+    # Urutkan berdasarkan volume total (descending)
+    all_broker_data.sort(key=lambda x: x['Total Volume'], reverse=True)
+    
+    # Ambil top 10
+    top_10_brokers = all_broker_data[:10]
+    
+    if not top_10_brokers:
+        st.info("Tidak ada data broker yang tersedia")
+        return
+    
+    # Tampilkan metrics overall
+    total_all_volume = sum([broker['Total Volume'] for broker in all_broker_data])
+    total_all_transactions = sum([broker['Transaction Count'] for broker in all_broker_data])
+    
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        st.metric("Total Volume All Data", f"{total_all_volume:,} lot")
+    with col2:
+        st.metric("Total Transaksi", f"{total_all_transactions:,}")
+    with col3:
+        st.metric("Jumlah Broker Unik", f"{len(all_broker_data)}")
+    
+    # Tabel top 10 brokers
+    st.subheader("📊 Top 10 Brokers - All Time")
+    top_10_df = pd.DataFrame(top_10_brokers)
+    st.dataframe(top_10_df, use_container_width=True, height=400)
+    
+    # Visualisasi top brokers
+    brokers = [b['Broker'] for b in top_10_brokers]
+    volumes = [b['Total Volume'] for b in top_10_brokers]
+    
+    fig = go.Figure(data=[
+        go.Bar(x=brokers, y=volumes, marker_color='lightgreen', name='Total Volume')
+    ])
+    fig.update_layout(
+        title="Top 10 Brokers by Volume (All Data)",
+        xaxis_title="Broker Code",
+        yaxis_title="Volume (lot)",
+        height=400
+    )
+    st.plotly_chart(fig, use_container_width=True)
+    
+    # Top 3 overall
+    st.subheader("🎯 Top 3 Brokers - All Data")
+    
+    top_3_overall = top_10_brokers[:3]
+    col1, col2, col3 = st.columns(3)
+    
+    for i, broker in enumerate(top_3_overall, 1):
+        with [col1, col2, col3][i-1]:
+            percentage = (broker['Total Volume'] / total_all_volume * 100) if total_all_volume > 0 else 0
+            st.metric(
+                label=f"#{i} {broker['Broker']}",
+                value=f"{broker['Total Volume']:,} lot",
+                delta=f"{percentage:.1f}% dari total"
+            )
+            st.write(f"BUY: {broker['Buy Volume']:,} | SELL: {broker['Sell Volume']:,}")
+            st.write(f"Tx: {broker['Transaction Count']} | Avg: {broker['Avg Trade Size']:.0f} lot")
+
+def show_all_transactions(all_transactions, selected_timestamp):
+    """Tampilkan semua transaksi"""
+    if all_transactions:
+        st.subheader(f"Semua Transaksi ({len(all_transactions)} transaksi)")
+        
+        # Siapkan data untuk tabel transaksi
+        transactions_data = []
+        for trans in all_transactions:
+            transactions_data.append({
+                'Time': trans['time'],
+                'Action': f"🟢 BUY" if trans['action'] == 'BUY' else "🔴 SELL",
+                'Broker': trans['broker'],
+                'Counterparty': trans.get('counterparty', ''),
+                'Quantity': trans['quantity'],
+                'Price': trans['price'],
+                'Stock': trans.get('stock', ''),
+                'Value': trans['quantity'] * trans['price']
+            })
+        
+        transactions_df = pd.DataFrame(transactions_data)
+        
+        # Tampilkan dengan pagination
+        st.dataframe(transactions_df, use_container_width=True, height=300)
+        
+        # Statistik tambahan
+        total_value = transactions_df['Value'].sum()
+        avg_trade_size = transactions_df['Quantity'].mean()
+        
+        col1, col2 = st.columns(2)
+        with col1:
+            st.metric("Total Nilai Transaksi", f"Rp {total_value:,.0f}")
+        with col2:
+            st.metric("Rata-rata Ukuran Trade", f"{avg_trade_size:.0f} lot")
+        
+        # Opsi download
+        csv = transactions_df.to_csv(index=False)
+        st.download_button(
+            label="📥 Download Data Transaksi",
+            data=csv,
+            file_name=f"transactions_{selected_timestamp.strftime('%Y%m%d_%H%M')}.csv",
+            mime="text/csv"
+        )
+    else:
+        st.info("Tidak ada data transaksi")
 
 def show_enhanced_candle_detail(selected_timestamp, candle_data):
     """Tampilkan detail lengkap untuk candle yang dipilih"""
@@ -438,130 +646,32 @@ def show_enhanced_candle_detail(selected_timestamp, candle_data):
     
     st.subheader(f"🔍 Detail Candle - {selected_timestamp.strftime('%Y-%m-%d %H:%M:%S')}")
     
-    # Gunakan tabs untuk organisasi yang lebih baik
-    tab1, tab2, tab3 = st.tabs(["📊 Candle Summary", "👥 Broker Activity", "📋 All Transactions"])
+    # GUNAKAN 4 TABS - VERSI DIPERBAIKI
+    tab1, tab2, tab3, tab4 = st.tabs([
+        "📊 Candle Summary", 
+        "👥 Broker Activity", 
+        "🏆 Top Brokers All Data",
+        "📋 All Transactions"
+    ])
     
     with tab1:
-        # Info candle lengkap
-        col1, col2, col3, col4 = st.columns(4)
-        with col1:
-            st.metric("Open", f"{candle_info['open']:,}")
-            st.metric("Price Change", f"{(candle_info['close'] - candle_info['open']):,}")
-        with col2:
-            st.metric("High", f"{candle_info['high']:,}")
-            st.metric("High-Low Range", f"{(candle_info['high'] - candle_info['low']):,}")
-        with col3:
-            st.metric("Low", f"{candle_info['low']:,}")
-            st.metric("Timeframe", candle_data['timeframe'])
-        with col4:
-            st.metric("Close", f"{candle_info['close']:,}")
-            st.metric("Date Range", candle_data['date_range'])
-        
-        col5, col6, col7 = st.columns(3)
-        with col5:
-            st.metric("Volume Total", f"{candle_info['volume']:,} lot")
-        with col6:
-            st.metric("Jumlah Transaksi", candle_info['transaction_count'])
-        with col7:
-            avg_price = np.mean([candle_info['open'], candle_info['high'], candle_info['low'], candle_info['close']])
-            st.metric("Harga Rata-rata", f"{avg_price:,.0f}")
+        show_candle_summary(candle_info, candle_data)
     
     with tab2:
+        # BROKER ACTIVITY UNTUK CANDLE INI SAJA
         if broker_stats:
-            st.subheader("Aktivitas Broker Detail")
-            
-            # Siapkan data untuk tabel broker
-            broker_data = []
-            for broker, stats in broker_stats.items():
-                total_vol = stats['total_volume']
-                buy_vol = stats['buy_volume']
-                sell_vol = stats['sell_volume']
-                buy_ratio = (buy_vol / total_vol * 100) if total_vol > 0 else 0
-                
-                broker_data.append({
-                    'Broker': broker,
-                    'Total Volume': total_vol,
-                    'Buy Volume': buy_vol,
-                    'Sell Volume': sell_vol,
-                    'Buy Ratio %': f"{buy_ratio:.1f}%",
-                    'Jumlah Transaksi': len(stats['transactions'])
-                })
-            
-            # Urutkan berdasarkan volume total
-            broker_data.sort(key=lambda x: x['Total Volume'], reverse=True)
-            
-            # Tampilkan tabel broker
-            broker_df = pd.DataFrame(broker_data)
-            st.dataframe(broker_df, use_container_width=True)
-            
-            # Visualisasi top brokers
-            if broker_data:
-                top_brokers = broker_data[:10]  # Ambil top 10 saja
-                brokers = [b['Broker'] for b in top_brokers]
-                volumes = [b['Total Volume'] for b in top_brokers]
-                
-                fig = go.Figure(data=[
-                    go.Bar(x=brokers, y=volumes, marker_color='skyblue')
-                ])
-                fig.update_layout(
-                    title="Top 10 Broker by Volume",
-                    xaxis_title="Broker Code",
-                    yaxis_title="Volume (lot)",
-                    height=400
-                )
-                st.plotly_chart(fig, use_container_width=True)
-                
-                # Broker dominan
-                dominant = max(broker_data, key=lambda x: x['Total Volume'])
-                st.info(f"**Broker dominan**: {dominant['Broker']} - {dominant['Total Volume']:,} lot ({dominant['Buy Ratio %']} Buy)")
+            st.subheader("👥 Aktivitas Broker - Candle Ini")
+            show_broker_activity_for_candle(broker_stats, candle_info)
         else:
-            st.info("Tidak ada data broker activity")
+            st.info("Tidak ada data broker activity untuk candle ini")
     
     with tab3:
-        if all_transactions:
-            st.subheader(f"Semua Transaksi ({len(all_transactions)} transaksi)")
-            
-            # Siapkan data untuk tabel transaksi
-            transactions_data = []
-            for trans in all_transactions:
-                transactions_data.append({
-                    'Time': trans['time'],
-                    'Action': f"🟢 BUY" if trans['action'] == 'BUY' else "🔴 SELL",
-                    'Broker': trans['broker'],
-                    'Counterparty': trans.get('counterparty', ''),
-                    'Quantity': trans['quantity'],
-                    'Price': trans['price'],
-                    'Stock': trans.get('stock', ''),
-                    'Value': trans['quantity'] * trans['price']
-                })
-            
-            transactions_df = pd.DataFrame(transactions_data)
-            
-            # Tampilkan dengan pagination
-            st.dataframe(transactions_df, use_container_width=True)
-            
-            # Statistik tambahan
-            total_value = transactions_df['Value'].sum()
-            avg_trade_size = transactions_df['Quantity'].mean()
-            
-            col1, col2 = st.columns(2)
-            with col1:
-                st.metric("Total Nilai Transaksi", f"Rp {total_value:,.0f}")
-            with col2:
-                st.metric("Rata-rata Ukuran Trade", f"{avg_trade_size:.0f} lot")
-            
-            # Opsi download
-            csv = transactions_df.to_csv(index=False)
-            st.download_button(
-                label="📥 Download Data Transaksi",
-                data=csv,
-                file_name=f"transactions_{selected_timestamp.strftime('%Y%m%d_%H%M')}.csv",
-                mime="text/csv"
-            )
-        else:
-            st.info("Tidak ada data transaksi")
+        # TOP BROKERS DARI SEMUA DATA YANG DIUPLOAD
+        show_top_brokers_all_data()
+    
+    with tab4:
+        show_all_transactions(all_transactions, selected_timestamp)
 
-# PERBAIKAN: Fungsi untuk menangani klik chart yang lebih responsif
 def handle_chart_click(click_data):
     """Handle ketika user klik pada chart"""
     if click_data and 'points' in click_data:
@@ -571,247 +681,271 @@ def handle_chart_click(click_data):
                 return clicked_time
     return None
 
-def display_enhanced_candle_analysis():
-    """Tampilkan analisis candle yang ditingkatkan"""
-    st.header("🕯️ Enhanced Candle & Broker Analysis")
+# ===============================
+# TATA LETAK LANDSCAPE - DIPERBAIKI
+# ===============================
+
+def display_landscape_analysis():
+    """Tampilkan analisis dalam layout landscape"""
+    st.header("🕯️ Candle & Broker Analysis - Landscape Mode")
     
     if st.session_state.multi_day_df.empty:
         st.error("❌ Tidak ada data transaksi multi-hari. Silakan upload file data terlebih dahulu.")
         return
     
-    # Kontrol di sidebar
-    with st.sidebar:
-        st.subheader("⚙️ Konfigurasi Chart")
-        
+    # BAGIAN 1: KONTROL UTAMA - Horizontal layout
+    st.subheader("🎛️ Kontrol Analisis")
+    
+    control_col1, control_col2, control_col3, control_col4 = st.columns([2, 1, 1, 1])
+    
+    with control_col1:
         # Pilih timeframe
         timeframe = st.selectbox(
             "Timeframe:",
             options=['5M', '10M', '15M', '30M', '1H'],
-            index=2,  # Default 15M
+            index=2,
             help="Interval waktu untuk setiap candle"
         )
-        
-        # Konversi timeframe ke menit
         timeframe_map = {'5M': 5, '10M': 10, '15M': 15, '30M': 30, '1H': 60}
         timeframe_minutes = timeframe_map[timeframe]
-        
-        # Pilih indikator MA
-        st.subheader("Indikator")
-        show_ma5 = st.checkbox("MA5", value=True)
-        show_ma10 = st.checkbox("MA10", value=True)
-        show_ma20 = st.checkbox("MA20", value=True)
-        show_volume_ma = st.checkbox("Volume MA20", value=True)
-        
-        generate_btn = st.button("🔄 Generate Chart", type="primary")
     
-    # PERBAIKAN: Handle generate chart dengan lebih baik
+    # HAPUS KONTROL INDIKATOR MA - SESUAI PERMINTAAN
+    
+    with control_col2:
+        # Tombol generate
+        generate_btn = st.button("🔄 Generate Chart", type="primary", use_container_width=True)
+    
+    with control_col3:
+        # Tombol reset
+        if st.button("🗑️ Reset Chart", use_container_width=True):
+            st.session_state.candle_data = None
+            st.session_state.selected_candle = None
+            st.success("Chart telah direset!")
+    
+    with control_col4:
+        # Info data
+        if st.session_state.transaction_data:
+            total_days = len(st.session_state.transaction_data)
+            st.info(f"📅 {total_days} Hari Data")
+    
+    # Handle generate chart
     if generate_btn:
         with st.spinner("Membuat chart dari data multi-hari..."):
-            # Buat data candle dari data multi-hari
             st.session_state.candle_data = create_candle_from_multi_day_data(timeframe_minutes)
-            # Reset selected candle ke terakhir
             if st.session_state.candle_data and st.session_state.candle_data['candles']:
                 st.session_state.selected_candle = st.session_state.candle_data['candles'][-1]['timestamp']
     
-    # Tampilkan chart jika data tersedia
+    # BAGIAN 2: STATISTIK DATA - Horizontal compact
     if st.session_state.candle_data:
         candle_data = st.session_state.candle_data
         
-        # Info statistik
-        st.subheader("📈 Statistik Data")
-        col1, col2, col3, col4, col5 = st.columns(5)
-        with col1:
+        st.subheader("📊 Statistik Data")
+        stat_col1, stat_col2, stat_col3, stat_col4, stat_col5, stat_col6 = st.columns(6)
+        
+        with stat_col1:
             st.metric("Total Candle", candle_data['total_candles'])
-        with col2:
+        with stat_col2:
             st.metric("Total Transaksi", candle_data['total_transactions'])
-        with col3:
+        with stat_col3:
             st.metric("Timeframe", candle_data['timeframe'])
-        with col4:
-            st.metric("Rentang Tanggal", candle_data['date_range'])
-        with col5:
+        with stat_col4:
             days_count = len(st.session_state.transaction_data)
             st.metric("Jumlah Hari", days_count)
+        with stat_col5:
+            # Hitung rata-rata volume per candle
+            avg_volume = np.mean([c['volume'] for c in candle_data['candles']])
+            st.metric("Avg Volume", f"{avg_volume:,.0f}")
+        with stat_col6:
+            # Info date range compact
+            st.metric("Rentang Data", candle_data['date_range'].split(' to ')[0])
+    
+    # BAGIAN 3: CHART DAN SELEKSI CANDLE
+    if st.session_state.candle_data:
+        candle_data = st.session_state.candle_data
         
-        # PERBAIKAN BESAR: Sistem seleksi candle yang lebih responsif
+        # Seleksi candle dalam layout horizontal
         available_candles = [candle['timestamp'] for candle in candle_data['candles']]
         
         if not available_candles:
             st.warning("Tidak ada candle yang tersedia")
             return
         
-        # Gunakan state untuk memastikan selected_candle selalu valid
         if st.session_state.selected_candle not in available_candles:
             st.session_state.selected_candle = available_candles[-1]
         
-        # PERBAIKAN: Buat dua kolom untuk seleksi dan info
-        col_select, col_info = st.columns([2, 1])
+        # Layout untuk seleksi candle dan info
+        selection_col1, selection_col2, selection_col3 = st.columns([3, 1, 1])
         
-        with col_select:
-            # Dropdown untuk memilih candle
+        with selection_col1:
             selected_candle_dropdown = st.selectbox(
-                "Pilih Candle untuk Melihat Detail:",
+                "Pilih Candle untuk Analisis Detail:",
                 options=available_candles,
                 format_func=lambda x: x.strftime('%Y-%m-%d %H:%M'),
                 index=available_candles.index(st.session_state.selected_candle),
                 key="candle_selector"
             )
             
-            # Update state jika dropdown berubah
             if selected_candle_dropdown != st.session_state.selected_candle:
                 st.session_state.selected_candle = selected_candle_dropdown
                 st.rerun()
         
-        with col_info:
-            # Tampilkan info candle yang dipilih
+        with selection_col2:
             if st.session_state.selected_candle:
                 for candle in candle_data['candles']:
                     if candle['timestamp'] == st.session_state.selected_candle:
                         price_change = candle['close'] - candle['open']
                         change_percent = (price_change / candle['open'] * 100) if candle['open'] > 0 else 0
-                        change_color = "green" if price_change >= 0 else "red"
                         
                         st.metric(
-                            f"Perubahan Harga ({st.session_state.selected_candle.strftime('%H:%M')})",
+                            "Perubahan Harga",
                             f"{price_change:+,}",
-                            delta=f"{change_percent:+.2f}%",
-                            delta_color="normal" if price_change >= 0 else "inverse"
+                            delta=f"{change_percent:+.2f}%"
                         )
                         break
         
-        # Tampilkan chart interaktif
+        with selection_col3:
+            if st.session_state.selected_candle:
+                for candle in candle_data['candles']:
+                    if candle['timestamp'] == st.session_state.selected_candle:
+                        st.metric(
+                            "Volume",
+                            f"{candle['volume']:,}",
+                            help="Volume dalam lot"
+                        )
+                        break
+        
+        # Tampilkan chart
         chart_fig = create_interactive_candle_chart(candle_data, st.session_state.selected_candle)
         if chart_fig:
-            # PERBAIKAN: Tambahkan event handling untuk klik chart
-            chart_plot = st.plotly_chart(
-                chart_fig, 
-                use_container_width=True, 
-                key="main_chart"
-            )
+            st.plotly_chart(chart_fig, use_container_width=True, key="main_chart")
             
             # Info interaktivitas
-            st.caption("💡 **Tip**: Pilih candle dengan dropdown di atas atau langsung klik pada chart untuk melihat detail")
+            st.caption("💡 **Tip**: Klik langsung pada chart untuk memilih candle yang berbeda")
             
-            # PERBAIKAN: Handle klik chart menggunakan event data
+            # Handle chart click
             try:
-                # Cek jika ada event data dari chart
                 if st.session_state.get("main_chart"):
                     event_data = st.session_state.main_chart
-                    if event_data and 'points' in event_data:
-                        clicked_time = handle_chart_click(event_data)
-                        if clicked_time and clicked_time != st.session_state.selected_candle:
-                            st.session_state.selected_candle = clicked_time
-                            st.rerun()
+                    clicked_time = handle_chart_click(event_data)
+                    if clicked_time and clicked_time != st.session_state.selected_candle:
+                        st.session_state.selected_candle = clicked_time
+                        st.rerun()
             except:
                 pass
         
-        # PERBAIKAN: Tampilkan detail candle yang dipilih - pastikan selalu update
+        # BAGIAN 4: DETAIL CANDLE - Horizontal layout
         if st.session_state.selected_candle:
-            show_enhanced_candle_detail(st.session_state.selected_candle, candle_data)
-        
-        # Informasi tambahan
-        with st.expander("ℹ️ Panduan Analisis Candle"):
-            st.markdown("""
-            **Cara Kerja Analisis Candle Multi-Hari:**
-            
-            1. **Data Aggregasi**: Semua file yang diupload digabungkan menjadi dataset tunggal
-            2. **Timeframe Fleksibel**: Pilih interval 5, 10, 15, 30 menit atau 1 jam
-            3. **Setiap Candle**: Mewakili semua transaksi dalam periode waktu tertentu
-            4. **Interaktivitas**: Klik candle untuk melihat detail broker dan transaksi
-            
-            **Fitur Analisis:**
-            - 📊 **OHLC Data**: Open, High, Low, Close prices
-            - 📈 **Moving Average**: MA5, MA10, MA20 untuk trend analysis
-            - 👥 **Broker Activity**: Aktivitas per broker dalam setiap candle
-            - 📋 **Transaction Details**: Detail lengkap semua transaksi per candle
-            - 💾 **Export Data**: Download data transaksi untuk analisis lanjutan
-            
-            **Cara Interpretasi:**
-            - **Candle Hijau**: Harga tutup > harga buka (bullish)
-            - **Candle Merah**: Harga tutup < harga buka (bearish)
-            - **Volume Tinggi**: Likuiditas tinggi, konfirmasi trend
-            - **Broker Dominan**: Broker dengan kontribusi volume terbesar
-            """)
+            # Gunakan expander untuk detail agar tidak memakan terlalu banyak space
+            with st.expander(f"📈 Detail Candle - {st.session_state.selected_candle.strftime('%Y-%m-%d %H:%M:%S')}", expanded=True):
+                show_enhanced_candle_detail(st.session_state.selected_candle, candle_data)
     
     elif generate_btn:
         st.error("❌ Gagal membuat chart dari data transaksi")
 
 # ===============================
-# FUNGSI UTAMA
+# FUNGSI UTAMA - LANDSCAPE LAYOUT
 # ===============================
 
 def main():
-    st.title("🕯️ Enhanced Candle & Broker Analysis")
-    st.markdown("Analisis Pembentukan Candle dari Aktivitas Broker - **Multi-Hari & Interaktif**")
+    # Header utama
+    st.title("📈 Candle & Broker Analysis")
+    st.markdown("**Analisis Pembentukan Candle dari Aktivitas Broker** - *Layout Landscape*")
     
-    # Sidebar untuk upload file
-    with st.sidebar:
-        st.header("📤 Upload Data")
-        
-        selected_date = st.date_input("Tanggal Transaksi (jika tidak terdeteksi otomatis):")
-        
+    # BAGIAN UPLOAD - Horizontal compact
+    st.subheader("📤 Upload Data Transaksi")
+    
+    upload_col1, upload_col2, upload_col3, upload_col4 = st.columns([2, 2, 1, 1])
+    
+    with upload_col1:
+        selected_date = st.date_input("Tanggal Transaksi:")
+    
+    with upload_col2:
         uploaded_files = st.file_uploader(
-            "Upload File Data Transaksi:",
+            "Pilih file data:",
             type=['txt'],
             accept_multiple_files=True,
-            help="Format: coin_15oktober2025.txt atau format BEI lainnya"
+            help="Format: coin_15oktober2025.txt"
         )
-        
-        if uploaded_files:
-            process_uploaded_files(uploaded_files, selected_date)
-        
-        # Info data yang sudah diupload
-        if st.session_state.transaction_data:
-            total_days = len(st.session_state.transaction_data)
-            total_transactions = len(st.session_state.multi_day_df) if not st.session_state.multi_day_df.empty else 0
-            
-            st.success(f"📊 Data Terkumpul: {total_days} hari, {total_transactions} transaksi")
-            
-            # Tampilkan daftar tanggal yang tersedia
-            with st.expander("📅 Tanggal Tersedia"):
-                for date_str in sorted(st.session_state.transaction_data.keys()):
-                    day_transactions = sum(
-                        len(broker_data) 
-                        for broker_data in st.session_state.transaction_data[date_str].values()
-                    )
-                    st.write(f"- {date_str}: {day_transactions} transaksi")
-        
-        # Reset button
-        if st.button("🔄 Reset Semua Data", type="secondary"):
-            st.session_state.transaction_data = {}
-            st.session_state.candle_data = None
-            st.session_state.selected_candle = None
-            st.session_state.multi_day_df = pd.DataFrame()
-            st.session_state.chart_clicked = None
-            st.success("Semua data telah direset!")
-            st.rerun()
     
-    # Status data
-    if not st.session_state.transaction_data:
-        st.warning("⚠️ Silakan upload file data transaksi terlebih dahulu")
+    with upload_col3:
+        if uploaded_files:
+            if st.button("📁 Process Files", use_container_width=True):
+                process_uploaded_files(uploaded_files, selected_date)
+    
+    with upload_col4:
+        if st.session_state.transaction_data:
+            if st.button("🗂️ Clear All", use_container_width=True):
+                reset_candle_data()
+                st.session_state.transaction_data = {}
+                st.success("Semua data telah direset!")
+                st.rerun()
+    
+    # Info data status
+    if st.session_state.transaction_data:
+        total_days = len(st.session_state.transaction_data)
+        total_transactions = len(st.session_state.multi_day_df) if not st.session_state.multi_day_df.empty else 0
         
-        col1, col2 = st.columns(2)
-        with col1:
-            st.info("""
-            **Format File yang Didukung:**
-            - File teks (.txt) dengan format transaksi BEI
-            - Nama file: `coin_15oktober2025.txt` (tanggal otomatis terdeteksi)
-            - Atau file dengan format tab-separated values
-            - Bisa upload multiple files sekaligus
-            """)
-        
-        with col2:
-            st.info("""
-            **Fitur Analisis:**
-            - ✅ Multi-day data aggregation
-            - ✅ Flexible timeframe (5M, 10M, 15M, 30M, 1H)
-            - ✅ Interactive candle selection
-            - ✅ Detailed broker activity
-            - ✅ Transaction export
-            - ✅ Moving average indicators
-            """)
+        info_col1, info_col2, info_col3 = st.columns(3)
+        with info_col1:
+            st.success(f"📅 {total_days} Hari")
+        with info_col2:
+            st.success(f"📊 {total_transactions} Transaksi")
+        with info_col3:
+            dates_list = sorted(st.session_state.transaction_data.keys())
+            if dates_list:
+                st.info(f"🗓️ {dates_list[0]} to {dates_list[-1]}")
+    
+    # Separator
+    st.markdown("---")
+    
+    # Tampilkan analisis utama
+    if st.session_state.transaction_data:
+        display_landscape_analysis()
     else:
-        # Tampilkan analisis candle yang ditingkatkan
-        display_enhanced_candle_analysis()
+        # Tampilkan panduan jika belum ada data
+        st.warning("⚠️ Silakan upload file data transaksi untuk memulai analisis")
+        
+        # Panduan dalam layout horizontal
+        guide_col1, guide_col2 = st.columns(2)
+        
+        with guide_col1:
+            st.subheader("📋 Format File")
+            st.markdown("""
+            - **File teks** (.txt) format transaksi BEI
+            - **Nama file**: `coin_15oktober2025.txt`
+            - **Format data**: Tab-separated values
+            - **Multiple files**: Bisa upload beberapa file sekaligus
+            """)
+            
+            st.subheader("🎯 Cara Penggunaan")
+            st.markdown("""
+            1. Upload file data transaksi
+            2. Pilih timeframe yang diinginkan
+            3. Klik 'Generate Chart'
+            4. Pilih candle untuk melihat detail
+            5. Analisis aktivitas broker
+            """)
+        
+        with guide_col2:
+            st.subheader("📊 Fitur Analisis")
+            st.markdown("""
+            - ✅ **Multi-day aggregation** - Gabungkan data beberapa hari
+            - ✅ **Flexible timeframe** - 5M, 10M, 15M, 30M, 1H
+            - ✅ **Interactive charts** - Klik candle untuk detail
+            - ✅ **Broker analysis** - Aktivitas per broker
+            - ✅ **Transaction export** - Download data transaksi
+            - ✅ **Top Brokers All Data** - Ranking broker keseluruhan
+            - ✅ **Clean charts** - Fokus pada price action murni
+            """)
+            
+            st.subheader("🔍 Interpretasi")
+            st.markdown("""
+            - 🟢 **Candle hijau**: Harga naik (Close > Open)
+            - 🔴 **Candle merah**: Harga turun (Close < Open)
+            - 📈 **Volume tinggi**: Likuiditas baik
+            - 👥 **Broker dominan**: Pergerakan harga signifikan
+            - 🏆 **Top 3**: Broker paling aktif buy/sell
+            """)
 
 if __name__ == "__main__":
     main()
